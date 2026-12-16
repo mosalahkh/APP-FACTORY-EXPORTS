@@ -26,153 +26,156 @@ import androidx.compose.ui.unit.*
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class CreditCard(
-    val id: Long,
-    val bankName: String,
-    val limit: Double,
-    val balance: Double,
-    val dueDate: String
-)
+data class AIProject(val id: String, val title: String, val style: String, val creditsUsed: Int)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                CardFlowApp()
+                ThumbnailAIScreen()
             }
         }
     }
 }
 
 @Composable
-fun CardFlowApp() {
+fun ThumbnailAIScreen() {
     val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("card_flow_prefs", Context.MODE_PRIVATE) }
-    val cardList = remember { mutableStateListOf<CreditCard>() }
+    val prefs = remember { context.getSharedPreferences("ai_studio_prefs", Context.MODE_PRIVATE) }
+    
+    var credits by remember { mutableStateOf(prefs.getInt("credits", 500)) }
+    val projects = remember { mutableStateListOf<AIProject>() }
     var showAddDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        val data = prefs.getString("cards_json", "[]") ?: "[]"
-        val jsonArray = JSONArray(data)
+        val saved = prefs.getString("projects_json", "[]") ?: "[]"
+        val jsonArray = JSONArray(saved)
         for (i in 0 until jsonArray.length()) {
             val obj = jsonArray.getJSONObject(i)
-            cardList.add(CreditCard(obj.getLong("id"), obj.getString("bank"), obj.getDouble("limit"), obj.getDouble("balance"), obj.getString("date")))
+            projects.add(AIProject(obj.getString("id"), obj.getString("title"), obj.getString("style"), obj.getInt("credits")))
         }
     }
 
-    fun saveCards() {
-        val jsonArray = JSONArray()
-        cardList.forEach { 
-            val obj = JSONObject().apply { put("id", it.id); put("bank", it.bankName); put("limit", it.limit); put("balance", it.balance); put("date", it.dueDate) }
-            jsonArray.put(obj)
+    fun saveAll() {
+        val array = JSONArray()
+        projects.forEach { 
+            val obj = JSONObject().apply { put("id", it.id); put("title", it.title); put("style", it.style); put("credits", it.creditsUsed) }
+            array.put(obj)
         }
-        prefs.edit().putString("cards_json", jsonArray.toString()).apply()
+        prefs.edit().putString("projects_json", array.toString()).putInt("credits", credits).apply()
     }
 
     Scaffold(
-        containerColor = Color(0xFF0B1020),
+        topBar = {
+            SmallTopAppBar(title = { Text("ثامبنيل AI Studio", fontWeight = FontWeight.Bold) }, 
+                actions = { Text("💰 $credits", modifier = Modifier.padding(16.dp), color = Color(0xFF4CAF50), fontWeight = FontWeight.Bold) })
+        },
         floatingActionButton = {
-            FloatingActionButton(onClick = { showAddDialog = true }, containerColor = Color(0xFF8B5CF6)) {
+            FloatingActionButton(onClick = { showAddDialog = true }, containerColor = Color(0xFF6200EE)) {
                 Text("➕", fontSize = 24.sp)
             }
         }
     ) { padding ->
-        Column(modifier = Modifier.padding(padding).fillMaxSize().padding(16.dp)) {
-            Text("تدوير الكروت 💰", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Color.White)
-            Spacer(modifier = Modifier.height(16.dp))
-            
-            val totalDebt = cardList.sumOf { it.balance }
-            val totalLimit = cardList.sumOf { it.limit }
-            
-            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF182238))) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("إجمالي المديونية", color = Color(0xFF94A3B8), fontSize = 14.sp)
-                    Text("${String.format("%.2f", totalDebt)} EGP", color = Color(0xFFEF4444), fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                    Divider(modifier = Modifier.padding(vertical = 8.dp), color = Color(0xFF2A3852))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column {
-                            Text("الرصيد المتاح", color = Color(0xFF94A3B8), fontSize = 12.sp)
-                            Text("${String.format("%.2f", totalLimit - totalDebt)} EGP", color = Color(0xFF22C55E), fontWeight = FontWeight.Bold)
-                        }
-                        Button(onClick = { showExportDialog = true }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF38BDF8))) {
-                            Text("📤 تصدير")
-                        }
+        Column(modifier = Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatCard("المشاريع", "${projects.size}", Modifier.weight(1f), Color(0xFFBB86FC))
+                StatCard("الرصيد المتبقي", "$credits", Modifier.weight(1f), Color(0xFF03DAC6))
+            }
+
+            Text("التصنيفات الشائعة", modifier = Modifier.padding(vertical = 16.dp), style = MaterialTheme.typography.titleMedium)
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("🎮 ألعاب", "💻 تقنية", "🎬 فلوج", "🍳 طبخ", "📉 تجارة").forEach { cat ->
+                    Surface(shape = RoundedCornerShape(20.dp), color = Color.LightGray.copy(alpha = 0.2f)) {
+                        Text(cat, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
-            Text("البطاقات الائتمانية 💳", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Row(modifier = Modifier.fillMaxWidth().padding(top = 24.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("مشاريعك الأخيرة", style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = { showExportDialog = true }) { Text("📤 تصدير التقرير") }
+            }
+
+            projects.forEach { project ->
+                ProjectItem(project, onDelete = {
+                    projects.remove(project)
+                    saveAll()
+                })
+            }
             
-            LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(top = 8.dp)) {
-                items(cardList) { card ->
-                    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF202D46))) {
-                        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(card.bankName, color = Color.White, fontWeight = FontWeight.Bold)
-                                Text("تاريخ الاستحقاق: ${card.dueDate}", color = Color(0xFF94A3B8), fontSize = 12.sp)
-                                LinearProgressIndicator(
-                                    progress = (card.balance / card.limit).toFloat().coerceIn(0f, 1f),
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).height(6.dp),
-                                    color = if (card.balance / card.limit > 0.8) Color(0xFFEF4444) else Color(0xFF8B5CF6),
-                                    trackColor = Color(0xFF0B1020)
-                                )
-                                Text("المستخدم: ${card.balance} / ${card.limit}", color = Color.White, fontSize = 11.sp)
-                            }
-                            IconButton(onClick = { cardList.remove(card); saveCards() }) {
-                                Text("🗑️", fontSize = 20.sp)
-                            }
-                        }
-                    }
+            if (projects.isEmpty()) {
+                Box(modifier = Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
+                    Text("لا توجد مشاريع حالياً. ابدأ بإنشاء أول صورة مصغرة! ✨", color = Color.Gray)
                 }
             }
         }
     }
 
     if (showAddDialog) {
-        var bank by remember { mutableStateOf("") }
-        var limit by remember { mutableStateOf("") }
-        var balance by remember { mutableStateOf("") }
-        var date by remember { mutableStateOf("") }
-
-        AlertDialog(
-            onDismissRequest = { showAddDialog = false },
-            containerColor = Color(0xFF121A2D),
-            title = { Text("إضافة بطاقة جديدة", color = Color.White) },
+        var title by remember { mutableStateOf("") }
+        var style by remember { mutableStateOf("Cinematic") }
+        AlertDialog(onDismissRequest = { showAddDialog = false },
+            title = { Text("إنشاء تصميم جديد") },
             text = {
                 Column {
-                    TextField(value = bank, onValueChange = { bank = it }, label = { Text("اسم البنك") })
-                    TextField(value = limit, onValueChange = { limit = it }, label = { Text("الحد الائتماني") })
-                    TextField(value = balance, onValueChange = { balance = it }, label = { Text("المديونية الحالية") })
-                    TextField(value = date, onValueChange = { date = it }, label = { Text("يوم الاستحقاق (مثلاً 25)") })
+                    TextField(value = title, onValueChange = { title = it }, label = { Text("عنوان الفيديو") })
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("اختر النمط الفني:")
+                    val styles = listOf("Cinematic", "Anime", "3D Render", "Minimalist")
+                    styles.forEach { s ->
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { style = s }) {
+                            RadioButton(selected = style == s, onClick = { style = s })
+                            Text(s)
+                        }
+                    }
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    if (bank.isNotBlank()) {
-                        cardList.add(CreditCard(System.currentTimeMillis(), bank, limit.toDoubleOrNull() ?: 0.0, balance.toDoubleOrNull() ?: 0.0, date))
-                        saveCards()
+                Button(onClick = {
+                    if (credits >= 10) {
+                        projects.add(0, AIProject(System.currentTimeMillis().toString(), title, style, 10))
+                        credits -= 10
+                        saveAll()
                         showAddDialog = false
                     }
-                }) { Text("حفظ", color = Color(0xFF8B5CF6)) }
+                }) { Text("توليد بالذكاء الاصطناعي (10 💰)") }
             }
         )
     }
 
     if (showExportDialog) {
-        AlertDialog(
-            onDismissRequest = { showExportDialog = false },
-            containerColor = Color(0xFF121A2D),
-            title = { Text("ملخص التقرير المالي 📊", color = Color.White) },
-            text = {
-                val summary = cardList.joinToString("\n") { "${it.bankName}: ${it.balance} EGP" }
-                Text("إجمالي البطاقات: ${cardList.size}\n\n$summary", color = Color.White)
-            },
-            confirmButton = {
-                TextButton(onClick = { showExportDialog = false }) { Text("إغلاق", color = Color(0xFF38BDF8)) }
-            }
+        AlertDialog(onDismissRequest = { showExportDialog = false },
+            title = { Text("تصدير ملخص الاستهلاك") },
+            text = { Text("سيتم تصدير قائمة تحتوي على ${projects.size} مشروعاً. إجمالي الاستهلاك: ${projects.sumOf { it.creditsUsed }} نقطة.") },
+            confirmButton = { Button(onClick = { showExportDialog = false }) { Text("موافق") } }
         )
+    }
+}
+
+@Composable
+fun StatCard(label: String, value: String, modifier: Modifier, color: Color) {
+    Card(modifier = modifier, shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.15f))) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(label, style = MaterialTheme.typography.labelMedium)
+            Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+fun ProjectItem(project: AIProject, onDelete: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), shape = RoundedCornerShape(12.dp)) {
+        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(modifier = Modifier.size(60.dp).background(Color.DarkGray, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+                Text("🖼️", fontSize = 24.sp)
+            }
+            Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(project.title, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text("النمط: ${project.style}", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+            }
+            IconButton(onClick = onDelete) { Text("🗑️") }
+        }
     }
 }
