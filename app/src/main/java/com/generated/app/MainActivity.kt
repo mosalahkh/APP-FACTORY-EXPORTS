@@ -26,15 +26,17 @@ import androidx.compose.ui.unit.*
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class CarItem(val id: Long, val name: String, val speed: Int, val price: Int)
+data class RaceItem(val id: Long, val title: String, val amount: Double, val isReward: Boolean, val category: String)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF121212)) {
-                    RacingGameApp()
+                MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFFFF9800), background = Color(0xFF121212), surface = Color(0xFF1E1E1E))) {
+                    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        RacingAppScreen()
+                    }
                 }
             }
         }
@@ -42,111 +44,183 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun RacingGameApp() {
+fun RacingAppScreen() {
     val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("turbo_rush_prefs", Context.MODE_PRIVATE) }
-    
-    var balance by remember { mutableStateOf(prefs.getInt("balance", 1000)) }
-    var garageJson = remember { mutableStateOf(prefs.getString("garage", "[]") ?: "[]") }
-    var garageList = remember { mutableStateListOf<CarItem>().apply { addAll(parseGarage(garageJson.value)) } }
-    var showExport by remember { mutableStateOf(false) }
-    var isRacing by remember { mutableStateOf(false) }
+    val prefs = remember { context.getSharedPreferences("turbo_rush_data", Context.MODE_PRIVATE) }
+    var items by remember { mutableStateOf(loadItems(prefs)) }
+    var goalAmount by remember { mutableStateOf(prefs.getFloat("racing_goal", 50000f).toDouble()) }
+    var showAddDialog by remember { mutableStateOf(false) }
+    var showExportDialog by remember { mutableStateOf(false) }
 
-    fun save() {
+    fun save(updated: List<RaceItem>) {
+        items = updated
         val array = JSONArray()
-        garageList.forEach { 
-            val obj = JSONObject()
-            obj.put("id", it.id); obj.put("name", it.name); obj.put("speed", it.speed); obj.put("price", it.price)
+        updated.forEach { item ->
+            val obj = JSONObject().apply {
+                put("id", item.id); put("title", item.title); put("amount", item.amount)
+                put("isReward", item.isReward); put("category", item.category)
+            }
             array.put(obj)
         }
-        prefs.edit().putInt("balance", balance).putString("garage", array.toString()).apply()
+        prefs.edit().putString("items_json", array.toString()).apply()
     }
 
-    Column(modifier = Modifier.padding(16.dp)) {
-        Text("🏎️ توربو راش: سباق المحترفين", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
-        
-        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Card(modifier = Modifier.weight(1f).padding(4.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF1E88E5))) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text("الرصيد الحالي", color = Color.White, fontSize = 12.sp)
-                    Text("💰 $balance", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+    val totalRewards = items.filter { it.isReward }.sumOf { it.amount }
+    val totalCosts = items.filter { !it.isReward }.sumOf { it.amount }
+    val currentBalance = totalRewards - totalCosts
+    val progress = (currentBalance / goalAmount).coerceIn(0.0, 1.0).toFloat()
+
+    Scaffold(
+        topBar = {
+            Row(modifier = Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("🏎️ سباق سيارات | TURBO RUSH", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFF9800))
+                Button(onClick = { showExportDialog = true }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF333333))) {
+                    Text("📤 تقرير")
                 }
             }
-            Card(modifier = Modifier.weight(1f).padding(4.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF43A047))) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text("عدد السيارات", color = Color.White, fontSize = 12.sp)
-                    Text("🚘 ${garageList.size}", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        },
+        floatingActionButton = {
+            FloatingActionButton(onClick = { showAddDialog = true }, containerColor = Color(0xFFFF9800)) {
+                Text("➕", fontSize = 20.sp)
+            }
+        }
+    ) { padding ->
+        LazyColumn(modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatCard("💰 رصيد الفريق", "$${String.format("%.1f", currentBalance)}", Color(0xFF2E7D32), Modifier.weight(1f))
+                    StatCard("🏆 الجوائز", "$${String.format("%.1f", totalRewards)}", Color(0xFF1565C0), Modifier.weight(1f))
+                    StatCard("🔧 تكاليف التعديل", "$${String.format("%.1f", totalCosts)}", Color(0xFFC62828), Modifier.weight(1f))
                 }
             }
-        }
-
-        if (isRacing) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(8.dp).padding(vertical = 8.dp), color = Color.Yellow)
-            Text("جاري السباق... 🏁", color = Color.Yellow, modifier = Modifier.align(Alignment.CenterHorizontally))
-            LaunchedEffect(Unit) {
-                kotlinx.coroutines.delay(2000)
-                val win = (200..500).random()
-                balance += win
-                isRacing = false
-                save()
-            }
-        } else {
-            Button(onClick = { isRacing = true }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color.Red)) {
-                Text("ابدأ سباق سريع 🏁", fontSize = 18.sp)
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-        Text("🛠️ المرآب الخاص بك", fontSize = 18.sp, color = Color.LightGray)
-        
-        LazyColumn(modifier = Modifier.weight(1f)) {
-            items(garageList) { car ->
-                Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF2C2C2C))) {
-                    Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("🏎️", fontSize = 30.sp)
-                        Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                            Text(car.name, color = Color.White, fontWeight = FontWeight.Bold)
-                            Text("السرعة: ${car.speed} كم/س", color = Color.Gray, fontSize = 12.sp)
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF252525)), shape = RoundedCornerShape(12.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("🎯 هدف سيارة خارقة (Supercar GT)", fontWeight = FontWeight.Bold, color = Color.White)
+                            Text("${(progress * 100).toInt()}%", color = Color(0xFFFF9800), fontWeight = FontWeight.Bold)
                         }
-                        IconButton(onClick = { garageList.remove(car); save() }) { Text("🗑️") }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(10.dp), color = Color(0xFFFF9800))
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text("الهدف: $$goalAmount | المتبقي: $${(goalAmount - currentBalance).coerceAtLeast(0.0)}", fontSize = 12.sp, color = Color.Gray)
+                    }
+                }
+            }
+            item {
+                Text("سجل المعاملات وتطوير السيارات 🏁", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.LightGray)
+            }
+            items(items) { item ->
+                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E1E)), modifier = Modifier.fillMaxWidth()) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column {
+                            Text(item.title, fontWeight = FontWeight.Bold, color = Color.White)
+                            Text("${item.category} • ${if (item.isReward) "جائزة 🏆" else "تعديل ⚙️"}", fontSize = 12.sp, color = Color.Gray)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                (if (item.isReward) "+$" else "-$") + item.amount,
+                                color = if (item.isReward) Color(0xFF66BB6A) else Color(0xFFEF5350),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            IconButton(onClick = { save(items.filter { it.id != item.id }) }) {
+                                Text("🗑️", fontSize = 14.sp)
+                            }
+                        }
                     }
                 }
             }
         }
-
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = {
-                if (balance >= 500) {
-                    balance -= 500
-                    garageList.add(CarItem(System.currentTimeMillis(), "سيارة رياضية ${garageList.size + 1}", (200..350).random(), 500))
-                    save()
-                }
-            }, modifier = Modifier.weight(1f)) { Text("➕ شراء سيارة") }
-            
-            Button(onClick = { showExport = true }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Color.DarkGray)) {
-                Text("📤 ملخص")
-            }
-        }
     }
 
-    if (showExport) {
+    if (showAddDialog) {
+        AddRaceItemDialog(onDismiss = { showAddDialog = false }, onAdd = { newItem ->
+            save(listOf(newItem) + items)
+            showAddDialog = false
+        })
+    }
+
+    if (showExportDialog) {
         AlertDialog(
-            onDismissRequest = { showExport = false },
-            title = { Text("تقرير السباق") },
-            text = { Text("إجمالي الرصيد: $balance\nعدد السيارات: ${garageList.size}\nأسرع سيارة: ${garageList.maxByOrNull { it.speed }?.name ?: "لا يوجد"}") },
-            confirmButton = { TextButton(onClick = { showExport = false }) { Text("إغلاق") } }
+            onDismissRequest = { showExportDialog = false },
+            title = { Text("📊 تقرير سباق سيارات - TURBO RUSH") },
+            text = {
+                Text("المعاملات: ${items.size}\nإجمالي الجوائز: $$totalRewards\nتكاليف الصيانة والترقيات: $$totalCosts\nصافي الخزينة: $$currentBalance\nنسبة إنجاز السيارة الخارقة: ${(progress * 100).toInt()}%")
+            },
+            confirmButton = {
+                Button(onClick = { showExportDialog = false }) { Text("تم") }
+            }
         )
     }
 }
 
-fun parseGarage(json: String): List<CarItem> {
-    val list = mutableListOf<CarItem>()
-    try {
-        val array = JSONArray(json)
-        for (i in 0 until array.length()) {
-            val obj = array.getJSONObject(i)
-            list.add(CarItem(obj.getLong("id"), obj.getString("name"), obj.getInt("speed"), obj.getInt("price")))
+@Composable
+fun StatCard(label: String, value: String, color: Color, modifier: Modifier) {
+    Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.25f)), shape = RoundedCornerShape(10.dp)) {
+        Column(modifier = Modifier.padding(10.dp)) {
+            Text(label, fontSize = 11.sp, color = Color.LightGray)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(value, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
         }
-    } catch (e: Exception) { }
+    }
+}
+
+@Composable
+fun AddRaceItemDialog(onDismiss: () -> Unit, onAdd: (RaceItem) -> Unit) {
+    var title by remember { mutableStateOf("") }
+    var amountText by remember { mutableStateOf("") }
+    var isReward by remember { mutableStateOf(false) }
+    val categories = listOf("محرك وتيربو ⚡", "إطارات وفرامل 🛞", "جوائز بطولة 🏆", "صيانة المرآب 🔧", "هيكل وتصميم 🏎️")
+    var selectedCat by remember { mutableStateOf(categories[0]) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("إضافة معاملة سباق جديدة") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("البند (مثل: محرك V8 / فوز الجولة)") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = amountText, onValueChange = { amountText = it }, label = { Text("المبلغ ($)") }, modifier = Modifier.fillMaxWidth())
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
+                    FilterChip(selected = !isReward, onClick = { isReward = false }, label = { Text("تكلفة تعديل ⚙️") })
+                    FilterChip(selected = isReward, onClick = { isReward = true }, label = { Text("جائزة فوز 🏆") })
+                }
+                Text("الفئة:", fontSize = 12.sp, color = Color.Gray)
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    Text(selectedCat, color = Color(0xFFFF9800), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Button(onClick = {
+                        val next = (categories.indexOf(selectedCat) + 1) % categories.size
+                        selectedCat = categories[next]
+                    }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
+                        Text("تغيير 🔄", fontSize = 12.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                val amt = amountText.toDoubleOrNull() ?: 0.0
+                if (title.isNotBlank() && amt > 0) {
+                    onAdd(RaceItem(System.currentTimeMillis(), title, amt, isReward, selectedCat))
+                }
+            }) { Text("حفظ") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
+    )
+}
+
+fun loadItems(prefs: android.content.SharedPreferences): List<RaceItem> {
+    val json = prefs.getString("items_json", null) ?: return listOf(
+        RaceItem(1L, "جائزة المركز الأول - حلبة الصحراء", 12000.0, true, "جوائز بطولة 🏆"),
+        RaceItem(2L, "تعديل محرك شاحن توربيني مزدوج", 4500.0, false, "محرك وتيربو ⚡"),
+        RaceItem(3L, "طقم إطارات درِفت احترافية", 1800.0, false, "إطارات وفرامل 🛞")
+    )
+    val list = mutableListOf<RaceItem>()
+    val array = JSONArray(json)
+    for (i in 0 until array.length()) {
+        val o = array.getJSONObject(i)
+        list.add(RaceItem(o.getLong("id"), o.getString("title"), o.getDouble("amount"), o.getBoolean("isReward"), o.getString("category")))
+    }
     return list
 }
